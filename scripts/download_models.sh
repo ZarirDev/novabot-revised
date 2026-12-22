@@ -40,7 +40,7 @@ else
   rm -f "${WHISPER_TAR}"
 fi
 
-echo "==> 3/3 KittenTTS nano v0.1 fp16 (sherpa-onnx)"
+echo "==> 3/4 KittenTTS nano v0.1 fp16 (sherpa-onnx)"
 KITTEN_DIR="${MODEL_DIR}/kitten-nano-en-v0_1-fp16"
 if [[ -f "${KITTEN_DIR}/model.fp16.onnx" ]]; then
   echo "OK (exists): ${KITTEN_DIR}"
@@ -51,6 +51,19 @@ else
     "${KITTEN_TAR}"
   tar -xjf "${KITTEN_TAR}" -C "${MODEL_DIR}"
   rm -f "${KITTEN_TAR}"
+fi
+
+echo "==> 4/4 Piper VITS en_US-lessac-medium (sherpa-onnx, natural voice)"
+PIPER_DIR="${MODEL_DIR}/vits-piper-en_US-lessac-medium"
+if [[ -f "${PIPER_DIR}/en_US-lessac-medium.onnx" ]]; then
+  echo "OK (exists): ${PIPER_DIR}"
+else
+  PIPER_TAR="${MODEL_DIR}/vits-piper-en_US-lessac-medium.tar.bz2"
+  download \
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2" \
+    "${PIPER_TAR}"
+  tar -xjf "${PIPER_TAR}" -C "${MODEL_DIR}"
+  rm -f "${PIPER_TAR}"
 fi
 
 echo "==> Done! Models in ${MODEL_DIR}:"

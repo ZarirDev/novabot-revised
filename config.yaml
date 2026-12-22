@@ -96,7 +96,7 @@ stt:
   debug: false
   # Tail padding in milliseconds appended before transcribing (helps Whisper
   # avoid clipping final words).
-  tail_paddings_ms: 300
+  tail_paddings_ms: 200
   # Discard transcripts shorter than this (after trimming whitespace).
   min_transcript_chars: 1
   # Strip known Whisper silence hallucinations like "[BLANK_AUDIO]", "(music)".
@@ -113,28 +113,33 @@ stt:
     - "Thanks for watching!"
 
 # -----------------------------------------------------------------------------
-# Text-to-Speech (KittenTTS via sherpa-onnx)
+# Text-to-Speech (Piper VITS or KittenTTS via sherpa-onnx)
 # -----------------------------------------------------------------------------
 tts:
-  model_dir: "./model/kitten-nano-en-v0_1-fp16"
-  model_path: "./model/kitten-nano-en-v0_1-fp16/model.fp16.onnx"
-  voices_path: "./model/kitten-nano-en-v0_1-fp16/voices.bin"
-  tokens_path: "./model/kitten-nano-en-v0_1-fp16/tokens.txt"
-  # Path to espeak-ng-data directory (bundled in the kitten tar.bz2, or use
-  # system /usr/share/espeak-ng-data).
-  data_dir: "./model/kitten-nano-en-v0_1-fp16/espeak-ng-data"
-  # Speaker ID (0..7 for kitten-nano-en-v0_1-fp16):
+  # Engine: "piper" (natural-sounding VITS, recommended) | "kitten" (tiny 15M nano)
+  engine: "piper"
+  model_dir: "./model/vits-piper-en_US-lessac-medium"
+  model_path: "./model/vits-piper-en_US-lessac-medium/en_US-lessac-medium.onnx"
+  voices_path: ""
+  tokens_path: "./model/vits-piper-en_US-lessac-medium/tokens.txt"
+  # Path to espeak-ng-data directory (bundled in the model tar.bz2).
+  data_dir: "./model/vits-piper-en_US-lessac-medium/espeak-ng-data"
+  # Speaker ID (0 for single-speaker Piper models; 0..7 for KittenTTS):
+  #   KittenTTS voices:
   #   0: expr-voice-2-m   1: expr-voice-2-f
   #   2: expr-voice-3-m   3: expr-voice-3-f
   #   4: expr-voice-4-m   5: expr-voice-4-f
   #   6: expr-voice-5-m   7: expr-voice-5-f
-  speaker_id: 1
-  # Named voice alias (optional). If set, overrides speaker_id when recognized.
+  speaker_id: 0
+  # Named voice alias (KittenTTS only, optional).
   voice_name: ""
   # Speech speed multiplier (1.0 = normal, >1.0 = faster, <1.0 = slower).
   speed: 1.0
-  # KittenTTS length_scale (inverse of speed inside the model; usually 1.0).
+  # Model length_scale (inverse of speed inside the model; usually 1.0).
   length_scale: 1.0
+  # Piper VITS synthesis variance controls (ignored by KittenTTS).
+  noise_scale: 0.667
+  noise_scale_w: 0.8
   # Output gain multiplier (1.0 = unchanged, clamp safely to [-1.0, 1.0]).
   volume: 1.0
   # CPU inference threads for KittenTTS.
@@ -176,20 +181,29 @@ audio:
 # -----------------------------------------------------------------------------
 recording:
   # Delay after wake word detection (and chime) before opening STT capture.
-  pause_before_speech_ms: 200
+  pause_before_speech_ms: 80
   # Wait up to this long for the user to start speaking after wake word.
   initial_silence_timeout_ms: 5000
   # Stop recording after this much continuous silence once speech has started.
-  end_silence_timeout_ms: 1200
+  end_silence_timeout_ms: 300
   # Minimum speech duration required before sending audio to Whisper.
-  min_speech_ms: 250
+  min_speech_ms: 200
   # Hard ceiling on a single utterance recording.
   max_duration_ms: 15000
   # Keep a short rolling pre-buffer so the start of the first word isn't clipped.
   pre_roll_ms: 300
   # Normalized RMS energy threshold [0.0..1.0] to classify a frame as speech.
   # Increase in noisy rooms (e.g., 0.025); decrease for quiet mics (e.g., 0.008).
-  silence_rms_threshold: 0.015
+  silence_rms_threshold: 0.012
+  # After speech ends, wait this long for more speech before sending to STT/TTS.
+  # Set 0 to disable (proceed immediately after end_silence_timeout_ms).
+  post_speech_wait_ms: 500
+  # VAD analysis frame size in ms. Smaller = faster speech-end detection,
+  # larger = more stable (less jitter). Must divide evenly into 1000.
+  vad_frame_ms: 30
+  # Multiplier applied to the silence threshold to decide if a frame still
+  # counts as "speech" (higher = more tolerant of brief pauses mid-sentence).
+  speech_end_factor: 1.15
   # Adaptive noise floor estimation: automatically raise threshold above
   # ambient room noise.
   adaptive_noise_floor:

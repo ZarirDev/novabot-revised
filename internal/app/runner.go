@@ -136,6 +136,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		} else {
 			r.logger.Info("transcription complete", "text", text)
 		}
+		fmt.Printf("\n>>> You said: %s\n", text)
 
 		// 5. Echo back with KittenTTS.
 		reply := text
@@ -208,10 +209,17 @@ func (r *Runner) recordUtterance(ctx context.Context) ([]int16, error) {
 	defer capture.Close()
 
 	sr := r.cfg.Audio.SampleRate
-	frameSamples := sr * 50 / 1000 // 50ms frames for responsive VAD
+	vadFrameMS := r.cfg.Recording.VADFrameMS
+	if vadFrameMS <= 0 {
+		vadFrameMS = 30
+	}
+	frameSamples := sr * vadFrameMS / 1000
+	if frameSamples <= 0 {
+		frameSamples = sr * 30 / 1000
+	}
 	frame := make([]int16, frameSamples)
 
-	preRollFrames := r.cfg.Recording.PreRollMS / 50
+	preRollFrames := r.cfg.Recording.PreRollMS / vadFrameMS
 	if preRollFrames < 0 {
 		preRollFrames = 0
 	}
@@ -221,30 +229,35 @@ func (r *Runner) recordUtterance(ctx context.Context) ([]int16, error) {
 	endSilence := time.Duration(r.cfg.Recording.EndSilenceTimeoutMS) * time.Millisecond
 	minSpeech := time.Duration(r.cfg.Recording.MinSpeechMS) * time.Millisecond
 	maxDur := time.Duration(r.cfg.Recording.MaxDurationMS) * time.Millisecond
+	postSpeechWait := time.Duration(r.cfg.Recording.PostSpeechWaitMS) * time.Millisecond
+	speechEndFactor := r.cfg.Recording.SpeechEndFactor
+	if speechEndFactor <= 0 {
+		speechEndFactor = 1.15
+	}
 
 	start := time.Now()
 	var speechStart time.Time
 	var lastVoice time.Time
-	speechActive := false
 	noiseFloor := r.cfg.Recording.SilenceRMSThreshold / 2.5
 	var recorded []int16
 
-	r.logger.Info("recording utterance...")
+	// phase: 0 = waiting for speech, 1 = recording speech, 2 = post-speech wait
+	phase := 0
 
-	for {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if time.Since(start) >= maxDur {
-			r.logger.Debug("recording hit max duration")
-			break
-		}
-		if err := capture.ReadInt16(frame, r.cfg.Audio.InputGain, r.cfg.Audio.DCOffsetRemoval); err != nil {
-			return nil, fmt.Errorf("read recording frame: %w", err)
-		}
+	r.logger.Info("recording utterance...",
+		"vad_frame_ms", vadFrameMS,
+		"frame_samples", frameSamples,
+		"silence_rms_threshold", r.cfg.Recording.SilenceRMSThreshold,
+		"end_silence_timeout_ms", r.cfg.Recording.EndSilenceTimeoutMS,
+		"post_speech_wait_ms", r.cfg.Recording.PostSpeechWaitMS,
+		"speech_end_factor", speechEndFactor,
+	)
 
-		rms := audio.RMSInt16(frame)
-		threshold := r.cfg.Recording.SilenceRMSThreshold
+	frameCount := 0
+	lastDebugLog := time.Now()
+
+	threshold := func() float64 {
+		t := r.cfg.Recording.SilenceRMSThreshold
 		if r.cfg.Recording.AdaptiveNoiseFloor.Enabled {
 			a := r.cfg.Recording.AdaptiveNoiseFloor
 			est := noiseFloor * a.Multiplier
@@ -254,20 +267,58 @@ func (r *Runner) recordUtterance(ctx context.Context) ([]int16, error) {
 			if est > a.MaxThreshold {
 				est = a.MaxThreshold
 			}
-			threshold = est
+			t = est
+		}
+		return t
+	}
+
+	for {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if time.Since(start) >= maxDur {
+			r.logger.Warn("recording hit max duration", "elapsed_ms", time.Since(start).Milliseconds())
+			break
+		}
+		if err := capture.ReadInt16(frame, r.cfg.Audio.InputGain, r.cfg.Audio.DCOffsetRemoval); err != nil {
+			return nil, fmt.Errorf("read recording frame: %w", err)
 		}
 
-		isSpeech := rms >= threshold
-		if !speechActive {
+		rms := audio.RMSInt16(frame)
+		thr := threshold()
+		isSpeech := rms >= thr
+		frameCount++
+
+		// Per-frame debug: log RMS vs threshold every 100ms while recording.
+		if r.cfg.Logging.EnableTiming && time.Since(lastDebugLog) >= 100*time.Millisecond {
+			r.logger.Debug("vad frame",
+				"frame", frameCount,
+				"phase", phase,
+				"rms", fmt.Sprintf("%.5f", rms),
+				"threshold", fmt.Sprintf("%.5f", thr),
+				"is_speech", isSpeech,
+				"voice_factor", fmt.Sprintf("%.3f", thr*speechEndFactor),
+				"rms_above_factor", rms >= thr*speechEndFactor,
+				"noise_floor", fmt.Sprintf("%.5f", noiseFloor),
+			)
+			lastDebugLog = time.Now()
+		}
+
+		switch phase {
+		case 0: // waiting for speech
 			if isSpeech {
-				speechActive = true
+				phase = 1
 				speechStart = time.Now()
 				lastVoice = speechStart
 				for _, prev := range preRoll {
 					recorded = append(recorded, prev...)
 				}
 				recorded = append(recorded, frame...)
-				r.logger.Debug("speech started", "rms", fmt.Sprintf("%.4f", rms), "threshold", fmt.Sprintf("%.4f", threshold))
+				r.logger.Info("speech started",
+					"rms", fmt.Sprintf("%.5f", rms),
+					"threshold", fmt.Sprintf("%.5f", thr),
+					"elapsed_ms", time.Since(start).Milliseconds(),
+				)
 			} else {
 				if r.cfg.Recording.AdaptiveNoiseFloor.Enabled {
 					noiseFloor = noiseFloor*(1-r.cfg.Recording.AdaptiveNoiseFloor.Alpha) + rms*r.cfg.Recording.AdaptiveNoiseFloor.Alpha
@@ -281,27 +332,51 @@ func (r *Runner) recordUtterance(ctx context.Context) ([]int16, error) {
 					preRoll = append(preRoll, dup)
 				}
 				if time.Since(start) >= initialTimeout {
+					r.logger.Info("initial silence timeout, no speech detected")
 					return nil, nil
 				}
 			}
-		} else {
+
+		case 1: // recording speech
 			recorded = append(recorded, frame...)
-			if isSpeech {
+			if rms >= thr*speechEndFactor {
 				lastVoice = time.Now()
 			} else if time.Since(lastVoice) >= endSilence {
-				if time.Since(speechStart) >= minSpeech {
-					r.logger.Debug("speech ended", "duration_ms", time.Since(speechStart).Milliseconds())
+				if time.Since(speechStart) < minSpeech {
+					phase = 0
+					recorded = recorded[:0]
+					r.logger.Info("speech too short, resetting",
+						"duration_ms", time.Since(speechStart).Milliseconds(),
+						"min_speech_ms", minSpeech.Milliseconds(),
+					)
 					break
 				}
-				// Too short (e.g. cough/click); reset and keep listening.
-				speechActive = false
-				recorded = recorded[:0]
+				r.logger.Info("speech ended",
+					"duration_ms", time.Since(speechStart).Milliseconds(),
+					"silence_duration_ms", time.Since(lastVoice).Milliseconds(),
+					"end_silence_timeout_ms", endSilence.Milliseconds(),
+				)
+				goto done
 			}
 		}
 	}
 
-	if !speechActive {
+done:
+	if len(recorded) == 0 {
 		return nil, nil
+	}
+
+	// Fixed post-speech wait: no audio monitoring, just a timer.
+	// Offline Whisper cannot incrementally detect "new speech", so we cannot
+	// gate on the transcription engine. A fixed delay after confirmed speech
+	// end avoids background noise retriggering and resetting the wait.
+	if postSpeechWait > 0 {
+		r.logger.Info("post-speech wait",
+			"wait_ms", postSpeechWait.Milliseconds(),
+		)
+		if !sleepCtx(ctx, postSpeechWait) {
+			return nil, nil
+		}
 	}
 	return recorded, nil
 }

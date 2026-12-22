@@ -81,6 +81,7 @@ type STTConfig struct {
 }
 
 type TTSConfig struct {
+	Engine          string  `yaml:"engine"`
 	ModelDir        string  `yaml:"model_dir"`
 	ModelPath       string  `yaml:"model_path"`
 	VoicesPath      string  `yaml:"voices_path"`
@@ -90,6 +91,8 @@ type TTSConfig struct {
 	VoiceName       string  `yaml:"voice_name"`
 	Speed           float32 `yaml:"speed"`
 	LengthScale     float32 `yaml:"length_scale"`
+	NoiseScale      float32 `yaml:"noise_scale"`
+	NoiseScaleW     float32 `yaml:"noise_scale_w"`
 	Volume          float32 `yaml:"volume"`
 	NumThreads      int     `yaml:"num_threads"`
 	Provider        string  `yaml:"provider"`
@@ -119,6 +122,9 @@ type RecordingConfig struct {
 	MaxDurationMS           int                `yaml:"max_duration_ms"`
 	PreRollMS               int                `yaml:"pre_roll_ms"`
 	SilenceRMSThreshold     float64            `yaml:"silence_rms_threshold"`
+	PostSpeechWaitMS        int                `yaml:"post_speech_wait_ms"`
+	VADFrameMS              int                `yaml:"vad_frame_ms"`
+	SpeechEndFactor         float64            `yaml:"speech_end_factor"`
 	AdaptiveNoiseFloor      AdaptiveNoiseFloor `yaml:"adaptive_noise_floor"`
 	SaveLastWavPath         string             `yaml:"save_last_wav_path"`
 }
@@ -198,7 +204,7 @@ func Default() *Config {
 			Task:                 "transcribe",
 			NumThreads:           2,
 			Provider:             "cpu",
-			TailPaddingsMS:       300,
+			TailPaddingsMS:       100,
 			MinTranscriptChars:   1,
 			FilterHallucinations: true,
 			HallucinationPats: []string{
@@ -208,14 +214,16 @@ func Default() *Config {
 			},
 		},
 		TTS: TTSConfig{
-			ModelDir:    "./model/kitten-nano-en-v0_1-fp16",
-			ModelPath:   "./model/kitten-nano-en-v0_1-fp16/model.fp16.onnx",
-			VoicesPath:  "./model/kitten-nano-en-v0_1-fp16/voices.bin",
-			TokensPath:  "./model/kitten-nano-en-v0_1-fp16/tokens.txt",
-			DataDir:     "./model/kitten-nano-en-v0_1-fp16/espeak-ng-data",
-			SpeakerID:   1,
+			Engine:      "piper",
+			ModelDir:    "./model/vits-piper-en_US-lessac-medium",
+			ModelPath:   "./model/vits-piper-en_US-lessac-medium/en_US-lessac-medium.onnx",
+			TokensPath:  "./model/vits-piper-en_US-lessac-medium/tokens.txt",
+			DataDir:     "./model/vits-piper-en_US-lessac-medium/espeak-ng-data",
+			SpeakerID:   0,
 			Speed:       1.0,
 			LengthScale: 1.0,
+			NoiseScale:  0.667,
+			NoiseScaleW: 0.8,
 			Volume:      1.0,
 			NumThreads:  2,
 			Provider:    "cpu",
@@ -232,13 +240,16 @@ func Default() *Config {
 			DCOffsetRemoval: true,
 		},
 		Recording: RecordingConfig{
-			PauseBeforeSpeechMS:     200,
+			PauseBeforeSpeechMS:     80,
 			InitialSilenceTimeoutMS: 5000,
-			EndSilenceTimeoutMS:     1200,
-			MinSpeechMS:             250,
+			EndSilenceTimeoutMS:     300,
+			MinSpeechMS:             200,
 			MaxDurationMS:           15000,
 			PreRollMS:               300,
-			SilenceRMSThreshold:     0.015,
+			SilenceRMSThreshold:     0.012,
+			PostSpeechWaitMS:        500,
+			VADFrameMS:              30,
+			SpeechEndFactor:         1.15,
 			AdaptiveNoiseFloor: AdaptiveNoiseFloor{
 				Enabled:      true,
 				Multiplier:   2.8,
@@ -352,13 +363,21 @@ func (c *Config) resolvePaths() {
 		c.STT.TokensPath = c.resolve(c.STT.TokensPath)
 	}
 
+	c.TTS.Engine = strings.ToLower(strings.TrimSpace(c.TTS.Engine))
+	if c.TTS.Engine == "" {
+		c.TTS.Engine = "piper"
+	}
 	c.TTS.ModelDir = c.resolve(c.TTS.ModelDir)
 	if c.TTS.ModelPath == "" && c.TTS.ModelDir != "" {
-		c.TTS.ModelPath = filepath.Join(c.TTS.ModelDir, "model.fp16.onnx")
+		if c.TTS.Engine == "kitten" {
+			c.TTS.ModelPath = filepath.Join(c.TTS.ModelDir, "model.fp16.onnx")
+		} else {
+			c.TTS.ModelPath = filepath.Join(c.TTS.ModelDir, "en_US-lessac-medium.onnx")
+		}
 	} else {
 		c.TTS.ModelPath = c.resolve(c.TTS.ModelPath)
 	}
-	if c.TTS.VoicesPath == "" && c.TTS.ModelDir != "" {
+	if c.TTS.VoicesPath == "" && c.TTS.ModelDir != "" && c.TTS.Engine == "kitten" {
 		c.TTS.VoicesPath = filepath.Join(c.TTS.ModelDir, "voices.bin")
 	} else {
 		c.TTS.VoicesPath = c.resolve(c.TTS.VoicesPath)
@@ -408,6 +427,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("stt.num_threads must be >= 1")
 	}
 
+	if c.TTS.Engine != "piper" && c.TTS.Engine != "kitten" {
+		return fmt.Errorf("tts.engine %q invalid (piper|kitten)", c.TTS.Engine)
+	}
 	if c.TTS.VoiceName != "" {
 		id, ok := KnownKittenVoices[strings.TrimSpace(c.TTS.VoiceName)]
 		if !ok {
@@ -456,6 +478,15 @@ func (c *Config) Validate() error {
 	if c.Recording.SilenceRMSThreshold < 0 || c.Recording.SilenceRMSThreshold > 1 {
 		return fmt.Errorf("recording.silence_rms_threshold must be in [0, 1]")
 	}
+	if c.Recording.PostSpeechWaitMS < 0 {
+		return fmt.Errorf("recording.post_speech_wait_ms must be >= 0")
+	}
+	if c.Recording.VADFrameMS < 10 {
+		return fmt.Errorf("recording.vad_frame_ms must be >= 10")
+	}
+	if c.Recording.SpeechEndFactor <= 0 || c.Recording.SpeechEndFactor > 2 {
+		return fmt.Errorf("recording.speech_end_factor must be in (0, 2], got %v", c.Recording.SpeechEndFactor)
+	}
 
 	switch strings.ToUpper(c.Logging.Level) {
 	case "DEBUG", "INFO", "WARN", "WARNING", "ERROR":
@@ -494,9 +525,11 @@ func (c *Config) CheckModelFiles() []string {
 		{"stt.decoder_path", c.STT.DecoderPath, false},
 		{"stt.tokens_path", c.STT.TokensPath, false},
 		{"tts.model_path", c.TTS.ModelPath, false},
-		{"tts.voices_path", c.TTS.VoicesPath, false},
 		{"tts.tokens_path", c.TTS.TokensPath, false},
 		{"tts.data_dir", c.TTS.DataDir, true},
+	}
+	if c.TTS.Engine == "kitten" {
+		checks = append(checks, entry{"tts.voices_path", c.TTS.VoicesPath, false})
 	}
 
 	var missing []string

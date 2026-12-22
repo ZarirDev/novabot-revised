@@ -21,8 +21,8 @@ func TestLoadProjectConfig(t *testing.T) {
 	if cfg.Audio.SampleRate != 16000 {
 		t.Fatalf("expected 16000 Hz, got %d", cfg.Audio.SampleRate)
 	}
-	if cfg.TTS.SpeakerID != 1 {
-		t.Fatalf("expected speaker_id 1, got %d", cfg.TTS.SpeakerID)
+	if cfg.TTS.SpeakerID != 0 {
+		t.Fatalf("expected speaker_id 0, got %d", cfg.TTS.SpeakerID)
 	}
 }
 

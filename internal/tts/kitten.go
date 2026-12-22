@@ -31,8 +31,9 @@ func NewKitten(cfg config.TTSConfig, logger *slog.Logger) (*Kitten, error) {
 		debug = 1
 	}
 
-	tCfg := sherpa.OfflineTtsConfig{
-		Model: sherpa.OfflineTtsModelConfig{
+	var modelCfg sherpa.OfflineTtsModelConfig
+	if cfg.Engine == "kitten" {
+		modelCfg = sherpa.OfflineTtsModelConfig{
 			Kitten: sherpa.OfflineTtsKittenModelConfig{
 				Model:       cfg.ModelPath,
 				Voices:      cfg.VoicesPath,
@@ -43,15 +44,34 @@ func NewKitten(cfg config.TTSConfig, logger *slog.Logger) (*Kitten, error) {
 			NumThreads: cfg.NumThreads,
 			Provider:   cfg.Provider,
 			Debug:      debug,
-		},
+		}
+	} else {
+		modelCfg = sherpa.OfflineTtsModelConfig{
+			Vits: sherpa.OfflineTtsVitsModelConfig{
+				Model:       cfg.ModelPath,
+				Tokens:      cfg.TokensPath,
+				DataDir:     cfg.DataDir,
+				NoiseScale:  cfg.NoiseScale,
+				NoiseScaleW: cfg.NoiseScaleW,
+				LengthScale: cfg.LengthScale,
+			},
+			NumThreads: cfg.NumThreads,
+			Provider:   cfg.Provider,
+			Debug:      debug,
+		}
+	}
+
+	tCfg := sherpa.OfflineTtsConfig{
+		Model: modelCfg,
 	}
 
 	engine := sherpa.NewOfflineTts(&tCfg)
 	if engine == nil {
-		return nil, fmt.Errorf("failed to initialize KittenTTS (model=%s)", cfg.ModelPath)
+		return nil, fmt.Errorf("failed to initialize %s TTS (model=%s)", cfg.Engine, cfg.ModelPath)
 	}
 
-	logger.Info("kitten TTS ready",
+	logger.Info("TTS ready",
+		"engine", cfg.Engine,
 		"model", cfg.ModelPath,
 		"sample_rate", engine.SampleRate(),
 		"num_speakers", engine.NumSpeakers(),
