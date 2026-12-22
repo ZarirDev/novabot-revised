@@ -1,0 +1,22 @@
+# Built binaries
+bin/
+novabot
+
+# Downloaded speech models (keep custom hey_nova.onnx tracked)
+model/*
+!model/hey_nova.onnx
+
+# Debug / temporary audio and logs
+*.wav
+*.tmp
+*.log
+
+# Go artifacts
+*.test
+*.out
+.env
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,229 @@
+# =============================================================================
+# NovaBot Voice Echo Configuration
+# =============================================================================
+# Pipeline: openWakeWord ("hey_nova.onnx") -> Whisper Tiny (EN) -> KittenTTS
+#
+# All relative paths are resolved relative to the directory containing this
+# config file (unless they start with "/").
+# Environment variables with the prefix NOVABOT_ can override key settings
+# (see README.md for the list).
+# =============================================================================
+
+app:
+  name: "NovaBot"
+  # Print a startup summary of resolved paths, audio backends, and thresholds.
+  print_banner: true
+  # Wait between ending one echo cycle and re-arming the wake word detector,
+  # preventing NovaBot from triggering on its own speaker tail.
+  cooldown_ms: 800
+  # Optional spoken phrase on startup (leave empty to start silently).
+  startup_greeting: ""
+  # Optional spoken prefix prepended before echoing the transcribed text
+  # (e.g., "You said: "). Leave empty to echo verbatim.
+  echo_prefix: ""
+  # Optional fallback spoken when Whisper produces an empty transcript.
+  empty_transcript_reply: "I didn't catch that."
+  # Play a short synthesized chime tone when the wake word fires.
+  wake_chime:
+    enabled: true
+    frequency_hz: 880
+    duration_ms: 140
+    volume: 0.20
+
+# -----------------------------------------------------------------------------
+# Wake Word Detection (openWakeWord 3-stage ONNX pipeline)
+# -----------------------------------------------------------------------------
+# Stage 1: melspectrogram.onnx  -> 32-band mel frames from 16kHz PCM chunks
+# Stage 2: embedding_model.onnx -> 96-dim embeddings from 76-frame mel window
+# Stage 3: hey_nova.onnx        -> probability score from 16 embeddings
+wake_word:
+  name: "hey_nova"
+  # Custom openWakeWord classifier model.
+  model_path: "./model/hey_nova.onnx"
+  # Shared openWakeWord feature-extraction models (downloaded by
+  # scripts/download_models.sh).
+  melspectrogram_model_path: "./model/melspectrogram.onnx"
+  embedding_model_path: "./model/embedding_model.onnx"
+
+  # Detection score threshold in (0.0, 1.0]. Lower = more sensitive,
+  # higher = fewer false positives.
+  threshold: 0.45
+  # Require this many consecutive frames >= threshold before triggering.
+  # 1 = lowest latency, 2-3 = stronger false-positive rejection.
+  consecutive_hits: 1
+  # Number of audio samples per inference frame at 16kHz (1280 = 80ms).
+  # Must match openWakeWord's melspectrogram expectations.
+  frame_samples: 1280
+  # Mel frames accumulated per embedding step (openWakeWord default: 8).
+  mel_step_frames: 8
+  # Embedding context window fed to hey_nova.onnx (matches input [1, 16, 96]).
+  embedding_window: 16
+  # Input tensor name in hey_nova.onnx (leave empty to auto-detect or use
+  # standard "onnx::Flatten_0").
+  input_name: "onnx::Flatten_0"
+  # Output tensor name in hey_nova.onnx (leave empty to use "39").
+  output_name: "39"
+  # Set true if melspectrogram.onnx expects [-1.0, 1.0] floats instead of
+  # raw int16-scale [-32768.0, 32767.0] floats.
+  # NOTE: Standard openWakeWord melspectrogram.onnx expects int16-scale floats!
+  normalize_input_pcm: false
+  # Optional override for the mel post-normalization formula: (x / div) + add.
+  mel_norm_divisor: 10.0
+  mel_norm_offset: 2.0
+  # Number of CPU threads for openWakeWord ONNX sessions (keep low on i3-2120).
+  num_threads: 1
+  # Periodically log peak wake-word score while listening (useful for tuning).
+  log_scores: false
+  log_scores_interval_ms: 1000
+  # Wait after resetting buffers before scoring again.
+  reset_on_trigger: true
+
+# -----------------------------------------------------------------------------
+# Speech-to-Text (Whisper Tiny English via sherpa-onnx)
+# -----------------------------------------------------------------------------
+stt:
+  model_dir: "./model/sherpa-onnx-whisper-tiny.en"
+  # Prefer int8 quantized models for faster CPU execution (especially on older
+  # CPUs like Intel Core i3-2120). Override filenames explicitly if desired.
+  encoder_path: "./model/sherpa-onnx-whisper-tiny.en/tiny.en-encoder.int8.onnx"
+  decoder_path: "./model/sherpa-onnx-whisper-tiny.en/tiny.en-decoder.int8.onnx"
+  tokens_path: "./model/sherpa-onnx-whisper-tiny.en/tiny.en-tokens.txt"
+  language: "en"
+  task: "transcribe"
+  # CPU inference threads (i3-2120 has 2 cores / 4 threads; 2-4 is usually best).
+  num_threads: 2
+  provider: "cpu"
+  debug: false
+  # Tail padding in milliseconds appended before transcribing (helps Whisper
+  # avoid clipping final words).
+  tail_paddings_ms: 300
+  # Discard transcripts shorter than this (after trimming whitespace).
+  min_transcript_chars: 1
+  # Strip known Whisper silence hallucinations like "[BLANK_AUDIO]", "(music)".
+  filter_hallucinations: true
+  hallucination_patterns:
+    - "[BLANK_AUDIO]"
+    - "[MUSIC]"
+    - "[APPLAUSE]"
+    - "[LAUGHTER]"
+    - "(music)"
+    - "(applause)"
+    - "(laughter)"
+    - "Thank you."
+    - "Thanks for watching!"
+
+# -----------------------------------------------------------------------------
+# Text-to-Speech (KittenTTS via sherpa-onnx)
+# -----------------------------------------------------------------------------
+tts:
+  model_dir: "./model/kitten-nano-en-v0_1-fp16"
+  model_path: "./model/kitten-nano-en-v0_1-fp16/model.fp16.onnx"
+  voices_path: "./model/kitten-nano-en-v0_1-fp16/voices.bin"
+  tokens_path: "./model/kitten-nano-en-v0_1-fp16/tokens.txt"
+  # Path to espeak-ng-data directory (bundled in the kitten tar.bz2, or use
+  # system /usr/share/espeak-ng-data).
+  data_dir: "./model/kitten-nano-en-v0_1-fp16/espeak-ng-data"
+  # Speaker ID (0..7 for kitten-nano-en-v0_1-fp16):
+  #   0: expr-voice-2-m   1: expr-voice-2-f
+  #   2: expr-voice-3-m   3: expr-voice-3-f
+  #   4: expr-voice-4-m   5: expr-voice-4-f
+  #   6: expr-voice-5-m   7: expr-voice-5-f
+  speaker_id: 1
+  # Named voice alias (optional). If set, overrides speaker_id when recognized.
+  voice_name: ""
+  # Speech speed multiplier (1.0 = normal, >1.0 = faster, <1.0 = slower).
+  speed: 1.0
+  # KittenTTS length_scale (inverse of speed inside the model; usually 1.0).
+  length_scale: 1.0
+  # Output gain multiplier (1.0 = unchanged, clamp safely to [-1.0, 1.0]).
+  volume: 1.0
+  # CPU inference threads for KittenTTS.
+  num_threads: 2
+  provider: "cpu"
+  debug: false
+  # Optional max characters per utterance (0 = unlimited).
+  max_chars: 500
+  # Optional: write the most recent synthesized WAV to disk for debugging.
+  save_last_wav_path: ""
+
+# -----------------------------------------------------------------------------
+# Audio Capture & Playback
+# -----------------------------------------------------------------------------
+audio:
+  # Backend selection: "auto" | "pipewire" | "pulse" | "alsa" | "command"
+  # "auto" picks the first available tool: pw-record/pw-play -> parec/paplay -> arecord/aplay
+  capture_backend: "auto"
+  playback_backend: "auto"
+  # Device name (passed to backend, e.g., "default", "hw:0,0", or PipeWire node ID).
+  # Leave empty or "default" for the system default device.
+  input_device: "default"
+  output_device: "default"
+  # Capture format (openWakeWord and Whisper both expect 16kHz mono s16le).
+  sample_rate: 16000
+  channels: 1
+  # Custom shell commands used only when backend is "command".
+  # Capture command must stream raw s16le mono PCM to stdout.
+  capture_command: ""
+  # Playback command receives a WAV file path via "{file}" placeholder (or stdin if omitted).
+  playback_command: ""
+  # Software input gain multiplier applied before wake-word/STT (1.0 = unchanged).
+  input_gain: 1.0
+  # Apply DC-offset removal to captured microphone audio.
+  dc_offset_removal: true
+
+# -----------------------------------------------------------------------------
+# Utterance Recording (after wake word triggers)
+# -----------------------------------------------------------------------------
+recording:
+  # Delay after wake word detection (and chime) before opening STT capture.
+  pause_before_speech_ms: 200
+  # Wait up to this long for the user to start speaking after wake word.
+  initial_silence_timeout_ms: 5000
+  # Stop recording after this much continuous silence once speech has started.
+  end_silence_timeout_ms: 1200
+  # Minimum speech duration required before sending audio to Whisper.
+  min_speech_ms: 250
+  # Hard ceiling on a single utterance recording.
+  max_duration_ms: 15000
+  # Keep a short rolling pre-buffer so the start of the first word isn't clipped.
+  pre_roll_ms: 300
+  # Normalized RMS energy threshold [0.0..1.0] to classify a frame as speech.
+  # Increase in noisy rooms (e.g., 0.025); decrease for quiet mics (e.g., 0.008).
+  silence_rms_threshold: 0.015
+  # Adaptive noise floor estimation: automatically raise threshold above
+  # ambient room noise.
+  adaptive_noise_floor:
+    enabled: true
+    multiplier: 2.8
+    min_threshold: 0.010
+    max_threshold: 0.080
+    # Exponential moving average factor for ambient noise updates during silence.
+    alpha: 0.08
+  # Optional: save the last recorded utterance WAV for debugging/tuning.
+  save_last_wav_path: ""
+
+# -----------------------------------------------------------------------------
+# ONNX Runtime Configuration
+# -----------------------------------------------------------------------------
+runtime:
+  # Explicit path to libonnxruntime.so (shared with openWakeWord).
+  # Leave empty to automatically locate the library bundled with sherpa-onnx-go-linux.
+  onnxruntime_lib_path: ""
+  # Note for Intel Core i3-2120 (Sandy Bridge, no AVX2):
+  # If a prebuilt libonnxruntime.so crashes with SIGILL, build onnxruntime /
+  # sherpa-onnx from source on the target machine and point this field to it.
+
+# -----------------------------------------------------------------------------
+# Logging & Diagnostics
+# -----------------------------------------------------------------------------
+logging:
+  # Level: "DEBUG" | "INFO" | "WARN" | "ERROR"
+  level: "INFO"
+  # Format: "text" | "json"
+  format: "text"
+  # Optional file path to tee logs to (leave empty for stderr only).
+  file: ""
+  # Include source file/line in log output.
+  add_source: false
+  # Enable verbose ONNX/inference timing logs.
+  enable_timing: true
