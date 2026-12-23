@@ -66,5 +66,19 @@ else
   rm -f "${PIPER_TAR}"
 fi
 
+echo "==> 5/5 all-MiniLM-L6-v2 (ONNX, for NLU intent classification)"
+MINILM_DIR="${MODEL_DIR}/all-MiniLM-L6-v2"
+mkdir -p "${MINILM_DIR}/onnx"
+if [[ -f "${MINILM_DIR}/onnx/model.onnx" && -f "${MINILM_DIR}/vocab.txt" ]]; then
+  echo "OK (exists): ${MINILM_DIR}"
+else
+  download \
+    "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/onnx/model.onnx" \
+    "${MINILM_DIR}/onnx/model.onnx"
+  download \
+    "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/vocab.txt" \
+    "${MINILM_DIR}/vocab.txt"
+fi
+
 echo "==> Done! Models in ${MODEL_DIR}:"
 ls -lh "${MODEL_DIR}"

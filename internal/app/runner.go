@@ -11,25 +11,31 @@ import (
 	"novabot/internal/config"
 	"novabot/internal/stt"
 	"novabot/internal/tts"
+	"novabot/internal/actions"
+	"novabot/internal/nlu"
 	"novabot/internal/wakeword"
 )
 
-// Runner orchestrates the wake-word -> record -> Whisper STT -> KittenTTS echo loop.
+// Runner orchestrates the wake-word -> record -> Whisper STT -> NLU -> action loop.
 type Runner struct {
 	cfg    *config.Config
 	logger *slog.Logger
 	wake   *wakeword.Detector
 	stt    *stt.Whisper
 	tts    *tts.Kitten
+	clf    *nlu.IntentClassifier
+	disp   *actions.Dispatcher
 }
 
-func NewRunner(cfg *config.Config, logger *slog.Logger, wake *wakeword.Detector, sttEngine *stt.Whisper, ttsEngine *tts.Kitten) *Runner {
+func NewRunner(cfg *config.Config, logger *slog.Logger, wake *wakeword.Detector, sttEngine *stt.Whisper, ttsEngine *tts.Kitten, clf *nlu.IntentClassifier, disp *actions.Dispatcher) *Runner {
 	return &Runner{
 		cfg:    cfg,
 		logger: logger,
 		wake:   wake,
 		stt:    sttEngine,
 		tts:    ttsEngine,
+		clf:    clf,
+		disp:   disp,
 	}
 }
 
@@ -138,11 +144,22 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		fmt.Printf("\n>>> You said: %s\n", text)
 
-		// 5. Echo back with KittenTTS.
+		// 5. Classify intent and dispatch action.
 		reply := text
+		if r.clf != nil && text != "" {
+			res, err := r.clf.Classify(text)
+			if err != nil {
+				r.logger.Warn("nlu classify failed", "err", err)
+			} else {
+				r.logger.Info("nlu intent", "intent", res.Intent, "confidence", fmt.Sprintf("%.3f", res.Confidence))
+				if r.disp != nil {
+					reply = r.disp.Dispatch(actions.Task{Type: res.Intent, Args: map[string]string{"text": text}, Reply: text})
+				}
+			}
+		}
 		if reply == "" {
 			reply = r.cfg.App.EmptyTranscriptReply
-		} else if r.cfg.App.EchoPrefix != "" {
+		} else if r.cfg.App.EchoPrefix != "" && r.clf == nil {
 			reply = r.cfg.App.EchoPrefix + reply
 		}
 		if reply != "" {

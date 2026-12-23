@@ -1,0 +1,14 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: sans-serif; background: #1a1a2e; color: #eee; padding: 1rem; }
+header { padding: 1rem 0; border-bottom: 1px solid #333; margin-bottom: 1rem; }
+header h1 { color: #0ff; }
+.subtitle { color: #888; font-size: 0.9rem; }
+nav { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+nav button { background: #16213e; color: #eee; border: 1px solid #0ff; padding: 0.5rem 1rem; cursor: pointer; border-radius: 4px; }
+nav button:hover { background: #0ff; color: #000; }
+main { background: #16213e; padding: 1rem; border-radius: 8px; min-height: 200px; }
+section h2 { color: #0ff; margin-bottom: 0.5rem; }
+input { padding: 0.5rem; width: 60%; background: #0f3460; color: #eee; border: 1px solid #333; border-radius: 4px; }
+button { background: #0ff; color: #000; border: none; padding: 0.5rem 1rem; cursor: pointer; border-radius: 4px; margin-left: 0.5rem; }
+pre { background: #0f3460; padding: 0.5rem; border-radius: 4px; margin-top: 0.5rem; white-space: pre-wrap; }
+footer { margin-top: 1rem; color: #555; text-align: center; }

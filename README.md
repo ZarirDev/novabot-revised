@@ -1,7 +1,9 @@
 # NovaBot (Go)
 
-Lightweight local voice echo assistant:
-**openWakeWord (`hey_nova.onnx`) → Whisper Tiny (EN) → KittenTTS**
+Lightweight local voice assistant:
+**openWakeWord (`hey_nova.onnx`) → Whisper Tiny (EN) → MiniLM NLU → actions (note/timer/greeting) → KittenTTS/Piper**
+
+Extras: embedded web UI (`-web-port`), Wake-on-LAN (`internal/wol`), music playback (`internal/music`).
 
 ## Why Go instead of Rust?
 
@@ -17,7 +19,7 @@ Rust would only be preferable if writing custom lock-free DSP kernels or embedde
 # 1. Fetch Go dependencies
 go mod tidy
 
-# 2. Download required speech models (~140 MB total):
+# 2. Download required models (~230 MB total):
 #    - openWakeWord melspectrogram.onnx & embedding_model.onnx
 #    - Whisper Tiny EN (sherpa-onnx int8)
 #    - KittenTTS nano v0.1 fp16 (sherpa-onnx)
