@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"novabot/internal/audio"
@@ -107,16 +108,30 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 
 		// 3. Record utterance using RMS VAD / adaptive noise floor.
+		// Pause music while recording so the user's voice isn't drowned out.
+		musicWasPaused := false
+		if r.disp != nil && r.disp.MusicPlaying() {
+			if err := r.disp.PauseMusic(); err == nil {
+				musicWasPaused = true
+				r.logger.Debug("paused music for recording")
+			}
+		}
 		utterance, err := r.recordUtterance(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			r.logger.Warn("recording failed", "err", err)
+			if musicWasPaused {
+				_ = r.disp.ResumeMusic()
+			}
 			continue
 		}
 		if len(utterance) == 0 {
 			r.logger.Info("no speech detected before timeout")
+			if musicWasPaused {
+				_ = r.disp.ResumeMusic()
+			}
 			continue
 		}
 
@@ -133,6 +148,10 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.logger.Error("whisper transcription failed", "err", err)
 			continue
 		}
+		text = dedupRepeatedWords(text)
+		// Clean the transcript for intent classification: strip punctuation
+		// and filler words so "Play, oh, end of the world" matches "play end of the world".
+		classifyText := cleanTextForNLU(text)
 		if r.cfg.Logging.EnableTiming {
 			r.logger.Info("transcription complete",
 				"text", text,
@@ -146,15 +165,32 @@ func (r *Runner) Run(ctx context.Context) error {
 
 		// 5. Classify intent and dispatch action.
 		reply := text
+		var intent string
 		if r.clf != nil && text != "" {
-			res, err := r.clf.Classify(text)
+			res, err := r.clf.Classify(classifyText)
 			if err != nil {
 				r.logger.Warn("nlu classify failed", "err", err)
 			} else {
-				r.logger.Info("nlu intent", "intent", res.Intent, "confidence", fmt.Sprintf("%.3f", res.Confidence))
-				if r.disp != nil {
-					reply = r.disp.Dispatch(actions.Task{Type: res.Intent, Args: map[string]string{"text": text}, Reply: text})
+				intent = res.Intent
+				// Keyword fallback when the classifier is unsure: "play", "pause",
+				// "stop", "resume" are unambiguous enough to route directly.
+				if intent == "unknown" && res.Confidence < 0.40 {
+					if kw := keywordFallback(classifyText); kw != "" {
+						intent = kw
+						r.logger.Info("nlu keyword fallback", "intent", intent, "text", classifyText)
+					}
 				}
+				r.logger.Info("nlu intent", "intent", intent, "confidence", fmt.Sprintf("%.3f", res.Confidence))
+				if r.disp != nil {
+					reply = r.disp.Dispatch(actions.Task{Type: intent, Args: map[string]string{"text": text}, Reply: text})
+				}
+			}
+		}
+		// Resume music that was paused for recording, unless the command
+		// already handled music state (pause/stop/play).
+		if musicWasPaused && intent != "pause" && intent != "stop" && intent != "play" {
+			if err := r.disp.ResumeMusic(); err == nil {
+				r.logger.Debug("resumed music after recording")
 			}
 		}
 		if reply == "" {
@@ -452,4 +488,66 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// dedupRepeatedWords collapses runs of the same word into a single occurrence.
+// Whisper Tiny sometimes repeats short phrases (e.g., "stop stop stop stop").
+func dedupRepeatedWords(text string) string {
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return text
+	}
+	result := make([]string, 0, len(words))
+	prev := ""
+	for _, w := range words {
+		if strings.EqualFold(w, prev) {
+			continue
+		}
+		result = append(result, w)
+		prev = w
+	}
+	return strings.Join(result, " ")
+}
+
+// cleanTextForNLU strips punctuation and filler words so intent classification
+// is robust to Whisper artifacts like "Play, oh, end of the world, doomsday."
+func cleanTextForNLU(text string) string {
+	lower := strings.ToLower(text)
+	// Remove punctuation except apostrophes.
+	var cleaned []rune
+	for _, r := range lower {
+		if r == ',' || r == '.' || r == '!' || r == '?' || r == ';' || r == ':' || r == '"' || r == '(' || r == ')' {
+			cleaned = append(cleaned, ' ')
+		} else {
+			cleaned = append(cleaned, r)
+		}
+	}
+	words := strings.Fields(string(cleaned))
+	fillers := map[string]bool{
+		"oh": true, "um": true, "uh": true, "like": true, "well": true, "so": true, "hmm": true, "ah": true, "er": true,
+	}
+	result := make([]string, 0, len(words))
+	for _, w := range words {
+		if fillers[w] {
+			continue
+		}
+		result = append(result, w)
+	}
+	return strings.Join(result, " ")
+}
+
+// keywordFallback maps unambiguous command words to intents when the
+// classifier confidence is too low. Returns "" if no keyword matches.
+func keywordFallback(text string) string {
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "pause") || strings.Contains(lower, "stop") {
+		return "pause"
+	}
+	if strings.Contains(lower, "resume") || strings.Contains(lower, "continue") {
+		return "resume"
+	}
+	if strings.Contains(lower, "play") {
+		return "play"
+	}
+	return ""
 }

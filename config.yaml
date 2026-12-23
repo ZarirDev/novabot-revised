@@ -14,8 +14,9 @@ app:
   # Print a startup summary of resolved paths, audio backends, and thresholds.
   print_banner: true
   # Wait between ending one echo cycle and re-arming the wake word detector,
-  # preventing NovaBot from triggering on its own speaker tail.
-  cooldown_ms: 800
+  # preventing NovaBot from triggering on its own speaker tail / TTS feedback.
+  # Increased from 800ms to 1500ms to reduce feedback re-triggers.
+  cooldown_ms: 1500
   # Optional spoken phrase on startup (leave empty to start silently).
   startup_greeting: ""
   # Optional spoken prefix prepended before echoing the transcribed text
@@ -185,9 +186,11 @@ recording:
   # Wait up to this long for the user to start speaking after wake word.
   initial_silence_timeout_ms: 5000
   # Stop recording after this much continuous silence once speech has started.
-  end_silence_timeout_ms: 300
+  # Increased from 300ms to 800ms to avoid cutting off mid-sentence pauses.
+  end_silence_timeout_ms: 800
   # Minimum speech duration required before sending audio to Whisper.
-  min_speech_ms: 200
+  # Increased from 200ms to 500ms to ignore brief noises.
+  min_speech_ms: 500
   # Hard ceiling on a single utterance recording.
   max_duration_ms: 15000
   # Keep a short rolling pre-buffer so the start of the first word isn't clipped.
@@ -197,7 +200,7 @@ recording:
   silence_rms_threshold: 0.012
   # After speech ends, wait this long for more speech before sending to STT/TTS.
   # Set 0 to disable (proceed immediately after end_silence_timeout_ms).
-  post_speech_wait_ms: 500
+  post_speech_wait_ms: 300
   # VAD analysis frame size in ms. Smaller = faster speech-end detection,
   # larger = more stable (less jitter). Must divide evenly into 1000.
   vad_frame_ms: 30
