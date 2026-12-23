@@ -80,5 +80,16 @@ else
     "${MINILM_DIR}/vocab.txt"
 fi
 
+echo "==> 6/6 yt-dlp (standalone binary for music search)"
+if command -v yt-dlp >/dev/null 2>&1; then
+  echo "OK (exists): $(command -v yt-dlp)"
+else
+  mkdir -p "${HOME}/.local/bin"
+  download \
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp" \
+    "${HOME}/.local/bin/yt-dlp"
+  chmod +x "${HOME}/.local/bin/yt-dlp"
+fi
+
 echo "==> Done! Models in ${MODEL_DIR}:"
 ls -lh "${MODEL_DIR}"

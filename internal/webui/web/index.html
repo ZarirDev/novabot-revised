@@ -2,19 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>NovaBot WebUI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NovaBot</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <div id="header"></div>
-  <nav id="nav">
-    <button data-page="status">Status</button>
-    <button data-page="actions">Actions</button>
-    <button data-page="config">Config</button>
-    <button data-page="logs">Logs</button>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand" aria-label="NovaBot voice console">
+        <h1>NovaBot</h1>
+        <span class="tag">voice console</span>
+      </div>
+      <button class="theme-toggle" aria-label="Toggle dark theme">&#9728;</button>
+    </div>
+  </header>
+  <nav class="nav" aria-label="Primary navigation">
+    <div class="nav-inner">
+      <a href="/dashboard" data-page="dashboard">Dashboard</a>
+      <a href="/music" data-page="music">Music</a>
+      <a href="/wol" data-page="wol">Wake-on-LAN</a>
+      <a href="/settings" data-page="settings">Settings</a>
+      <a href="/logs" data-page="logs">Logs</a>
+    </div>
   </nav>
-  <main id="content"></main>
-  <div id="footer"></div>
+  <main class="main" id="content"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script src="/js/app.js"></script>
 </body>
 </html>

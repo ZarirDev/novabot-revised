@@ -1,4 +1,10 @@
-<section>
+<section class="page">
   <h2>Logs</h2>
-  <pre id="log-box">No logs yet.</pre>
+  <p class="lead">Recent application log lines.</p>
+
+  <div class="field-row" style="margin-bottom:0.75rem">
+    <button class="button primary" onclick="loadLogs()">Refresh</button>
+    <button class="button ghost" onclick="showExportModal()">Export</button>
+  </div>
+  <pre id="l-body">Loading&hellip;</pre>
 </section>

@@ -1,0 +1,1 @@
+https://raw.githubusercontent.com/miqdadbadjuber/anti-slop/main/antislop.md

@@ -62,3 +62,10 @@ make build
 - Always prefer the `int8` Whisper model configured in `config.yaml`.
 - Keep `wake_word.num_threads: 1` and `stt.num_threads: 2` / `tts.num_threads: 2`.
 - If a prebuilt `libonnxruntime.so` or `libsherpa-onnx-c-api.so` crashes with `SIGILL` (illegal instruction) on the i3-2120, compile `onnxruntime` / `sherpa-onnx` from source on the target Debian 13 host and set `runtime.onnxruntime_lib_path` in `config.yaml`.
+
+
+## Optional: Music Playback
+
+Music search uses `yt-dlp` (auto-downloaded by `scripts/download_models.sh`).
+Playback requires `mpv` (install via your package manager, e.g. `sudo apt install mpv`).
+Without mpv, the music player is disabled but search still works.

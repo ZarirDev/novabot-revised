@@ -1,0 +1,106 @@
+<section class="page">
+  <h2>Settings</h2>
+  <p class="lead">Changes apply live to the running instance. Restart to persist to config.yaml.</p>
+
+  <div class="tabs">
+    <button class="tab active" onclick="openTab(event,'general')">General</button>
+    <button class="tab" onclick="openTab(event,'recording')">Recording / VAD</button>
+    <button class="tab" onclick="openTab(event,'audio')">Audio</button>
+    <button class="tab" onclick="openTab(event,'stt')">STT</button>
+    <button class="tab" onclick="openTab(event,'tts')">TTS</button>
+    <button class="tab" onclick="openTab(event,'wake')">Wake word</button>
+    <button class="tab" onclick="openTab(event,'logging')">Logging</button>
+  </div>
+
+  <div id="s-general" class="tabpanel active">
+    <div class="card">
+      <h3>General</h3>
+      <div class="field-row"><label>App name</label><input data-key="app.name"></div>
+      <div class="field-row"><label>Cooldown (ms)</label><input data-key="app.cooldown_ms" type="number"></div>
+      <div class="field-row"><label>Startup greeting</label><input data-key="app.startup_greeting"></div>
+      <div class="field-row"><label>Echo prefix</label><input data-key="app.echo_prefix"></div>
+      <div class="field-row"><label>Empty transcript reply</label><input data-key="app.empty_transcript_reply"></div>
+    </div>
+    <div class="card">
+      <h3>Wake chime</h3>
+      <div class="field-row"><label>Enabled</label><select data-key="app.wake_chime_enabled"><option value="true">true</option><option value="false">false</option></select></div>
+      <div class="field-row"><label>Frequency (Hz)</label><input data-key="app.wake_chime_frequency_hz" type="number"></div>
+      <div class="field-row"><label>Duration (ms)</label><input data-key="app.wake_chime_duration_ms" type="number"></div>
+      <div class="field-row"><label>Volume</label><input data-key="app.wake_chime_volume" step="0.1"></div>
+    </div>
+  </div>
+
+  <div id="s-recording" class="tabpanel">
+    <div class="card">
+      <h3>Recording / VAD</h3>
+      <div class="field-row"><label>Pause before speech (ms)</label><input data-key="recording.pause_before_speech_ms" type="number"></div>
+      <div class="field-row"><label>Initial silence timeout (ms)</label><input data-key="recording.initial_silence_timeout_ms" type="number"></div>
+      <div class="field-row"><label>End silence timeout (ms)</label><input data-key="recording.end_silence_timeout_ms" type="number"></div>
+      <div class="field-row"><label>Min speech (ms)</label><input data-key="recording.min_speech_ms" type="number"></div>
+      <div class="field-row"><label>Max duration (ms)</label><input data-key="recording.max_duration_ms" type="number"></div>
+      <div class="field-row"><label>Pre-roll (ms)</label><input data-key="recording.pre_roll_ms" type="number"></div>
+      <div class="field-row"><label>Silence RMS threshold</label><input data-key="recording.silence_rms_threshold" step="0.001"></div>
+      <div class="field-row"><label>Post-speech wait (ms)</label><input data-key="recording.post_speech_wait_ms" type="number"></div>
+      <div class="field-row"><label>VAD frame (ms)</label><input data-key="recording.vad_frame_ms" type="number"></div>
+      <div class="field-row"><label>Speech end factor</label><input data-key="recording.speech_end_factor" step="0.01"></div>
+      <div class="field-row"><label>Adaptive noise floor</label><select data-key="recording.adaptive_noise_floor_enabled"><option value="true">true</option><option value="false">false</option></select></div>
+      <div class="field-row"><label>Multiplier</label><input data-key="recording.adaptive_noise_floor_multiplier" step="0.1"></div>
+      <div class="field-row"><label>Min threshold</label><input data-key="recording.adaptive_noise_floor_min_threshold" step="0.001"></div>
+      <div class="field-row"><label>Max threshold</label><input data-key="recording.adaptive_noise_floor_max_threshold" step="0.001"></div>
+      <div class="field-row"><label>Alpha</label><input data-key="recording.adaptive_noise_floor_alpha" step="0.01"></div>
+    </div>
+  </div>
+
+  <div id="s-audio" class="tabpanel">
+    <div class="card">
+      <h3>Audio</h3>
+      <div class="field-row"><label>Input gain</label><input data-key="audio.input_gain" step="0.1"></div>
+      <div class="field-row"><label>DC offset removal</label><select data-key="audio.dc_offset_removal"><option value="true">true</option><option value="false">false</option></select></div>
+    </div>
+  </div>
+
+  <div id="s-stt" class="tabpanel">
+    <div class="card">
+      <h3>STT (Whisper)</h3>
+      <div class="field-row"><label>CPU threads</label><input data-key="stt.num_threads" type="number"></div>
+      <div class="field-row"><label>Debug</label><select data-key="stt.debug"><option value="true">true</option><option value="false">false</option></select></div>
+      <div class="field-row"><label>Min transcript chars</label><input data-key="stt.min_transcript_chars" type="number"></div>
+      <div class="field-row"><label>Filter hallucinations</label><select data-key="stt.filter_hallucinations"><option value="true">true</option><option value="false">false</option></select></div>
+      <div class="field-row"><label>Tail paddings (ms)</label><input data-key="stt.tail_paddings_ms" type="number"></div>
+    </div>
+  </div>
+
+  <div id="s-tts" class="tabpanel">
+    <div class="card">
+      <h3>TTS</h3>
+      <div class="field-row"><label>Engine</label><select data-key="tts.engine"><option value="piper">piper</option><option value="kitten">kitten</option></select></div>
+      <div class="field-row"><label>Speaker ID</label><input data-key="tts.speaker_id" type="number"></div>
+      <div class="field-row"><label>Speed</label><input data-key="tts.speed" step="0.1"></div>
+      <div class="field-row"><label>Volume</label><input data-key="tts.volume" step="0.1"></div>
+      <div class="field-row"><label>CPU threads</label><input data-key="tts.num_threads" type="number"></div>
+      <div class="field-row"><label>Max chars</label><input data-key="tts.max_chars" type="number"></div>
+    </div>
+  </div>
+
+  <div id="s-wake" class="tabpanel">
+    <div class="card">
+      <h3>Wake word</h3>
+      <div class="field-row"><label>Threshold</label><input data-key="wake_word.threshold" step="0.01"></div>
+      <div class="field-row"><label>Consecutive hits</label><input data-key="wake_word.consecutive_hits" type="number"></div>
+    </div>
+  </div>
+
+  <div id="s-logging" class="tabpanel">
+    <div class="card">
+      <h3>Logging</h3>
+      <div class="field-row"><label>Level</label><select data-key="logging.level"><option value="DEBUG">DEBUG</option><option value="INFO">INFO</option><option value="WARN">WARN</option><option value="ERROR">ERROR</option></select></div>
+      <div class="field-row"><label>Format</label><select data-key="logging.format"><option value="text">text</option><option value="json">json</option></select></div>
+      <div class="field-row"><label>Enable timing</label><select data-key="logging.enable_timing"><option value="true">true</option><option value="false">false</option></select></div>
+    </div>
+  </div>
+
+  <div class="field-row" style="margin-top:1rem">
+    <button class="button primary" onclick="saveSettings()">Save all changes</button>
+    <span id="s-status" style="color:var(--muted);font-size:0.85rem; margin-left:0.75rem"></span>
+  </div>
+</section>

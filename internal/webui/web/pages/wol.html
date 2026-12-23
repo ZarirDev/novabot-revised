@@ -1,0 +1,34 @@
+<section class="page">
+  <h2>Wake-on-LAN</h2>
+  <p class="lead">Scan the LAN and send magic packets to wake devices.</p>
+
+  <div class="card">
+    <h3>Devices</h3>
+    <div class="field-row" style="margin-bottom:0.75rem">
+      <button class="button primary" onclick="wolScan()">Scan LAN</button>
+    </div>
+    <div class="table-wrap">
+      <table id="w-devs">
+        <thead>
+          <tr>
+            <th style="width:28%">Name</th>
+            <th style="width:22%">IP</th>
+            <th style="width:28%">MAC</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Add device</h3>
+    <div class="field-row">
+      <input id="w-name" type="text" placeholder="Name">
+      <input id="w-ip" type="text" placeholder="IP address">
+      <input id="w-mac" type="text" placeholder="MAC address">
+      <button class="button primary" onclick="wolAdd()">Add</button>
+    </div>
+  </div>
+</section>

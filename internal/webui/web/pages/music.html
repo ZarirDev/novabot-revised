@@ -1,0 +1,22 @@
+<section class="page">
+  <h2>Music</h2>
+  <p class="lead">Search and play tracks via yt-dlp + mpv.</p>
+
+  <div class="card">
+    <h3>Player</h3>
+    <div class="field-row">
+      <span id="m-now" style="color:var(--muted);font-size:0.88rem">Idle</span>
+      <button class="button ghost" onclick="musicPause()">Pause</button>
+      <button class="button ghost" onclick="musicStop()">Stop</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Search</h3>
+    <div class="field-row">
+      <input id="m-q" type="text" placeholder="Track or artist&hellip;">
+      <button class="button primary" onclick="musicSearch()">Search</button>
+    </div>
+    <ul class="item-list" id="m-results"></ul>
+  </div>
+</section>
