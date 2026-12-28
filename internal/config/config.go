@@ -27,13 +27,16 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Name                 string      `yaml:"name"`
-	PrintBanner          bool        `yaml:"print_banner"`
-	CooldownMS           int         `yaml:"cooldown_ms"`
-	StartupGreeting      string      `yaml:"startup_greeting"`
-	EchoPrefix           string      `yaml:"echo_prefix"`
-	EmptyTranscriptReply string      `yaml:"empty_transcript_reply"`
-	WakeChime            ChimeConfig `yaml:"wake_chime"`
+	Name                 string `yaml:"name"`
+	PrintBanner          bool   `yaml:"print_banner"`
+	CooldownMS           int    `yaml:"cooldown_ms"`
+	StartupGreeting      string `yaml:"startup_greeting"`
+	EchoPrefix           string `yaml:"echo_prefix"`
+	EmptyTranscriptReply string `yaml:"empty_transcript_reply"`
+	// Wake sound played when the wake word is detected.
+	// "none", "chime", "ping", or "both". Default: "ping" (original NovaBot sound).
+	WakeSound string      `yaml:"wake_sound"`
+	WakeChime ChimeConfig `yaml:"wake_chime"`
 }
 
 type ChimeConfig struct {
@@ -169,6 +172,7 @@ func Default() *Config {
 			PrintBanner:          true,
 			CooldownMS:           800,
 			EmptyTranscriptReply: "I didn't catch that.",
+			WakeSound:            "ping",
 			WakeChime: ChimeConfig{
 				Enabled:     true,
 				FrequencyHz: 880,
@@ -497,6 +501,11 @@ func (c *Config) Validate() error {
 	case "text", "json":
 	default:
 		return fmt.Errorf("logging.format %q invalid (text|json)", c.Logging.Format)
+	}
+	switch strings.ToLower(c.App.WakeSound) {
+	case "none", "chime", "ping", "both":
+	default:
+		return fmt.Errorf("app.wake_sound %q invalid (none|chime|ping|both)", c.App.WakeSound)
 	}
 	return nil
 }

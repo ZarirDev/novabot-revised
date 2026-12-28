@@ -30,6 +30,9 @@ app:
     frequency_hz: 880
     duration_ms: 140
     volume: 0.20
+  # Wake-word confirmation sound: "none", "chime", "ping", or "both".
+  # "ping" reproduces the original NovaBot confirmation tone.
+  wake_sound: "ping"
 
 # -----------------------------------------------------------------------------
 # Wake Word Detection (openWakeWord 3-stage ONNX pipeline)

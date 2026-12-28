@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"novabot/internal/actions"
 	"novabot/internal/audio"
 	"novabot/internal/config"
+	"novabot/internal/nlu"
 	"novabot/internal/stt"
 	"novabot/internal/tts"
-	"novabot/internal/actions"
-	"novabot/internal/nlu"
 	"novabot/internal/wakeword"
 )
 
@@ -87,17 +87,33 @@ func (r *Runner) Run(ctx context.Context) error {
 		// Stop capture during chime/pause to avoid feedback or stale buffered frames.
 		_ = capture.Close()
 
-		// 2. Play optional chime.
-		if r.cfg.App.WakeChime.Enabled {
-			chime := audio.GenerateChime(
-				r.cfg.Audio.SampleRate,
-				r.cfg.App.WakeChime.FrequencyHz,
-				r.cfg.App.WakeChime.DurationMS,
-				r.cfg.App.WakeChime.Volume,
-			)
-			wav := audio.EncodeWAVInt16(chime, r.cfg.Audio.SampleRate)
-			if err := audio.PlayWAV(ctx, r.cfg.Audio.PlaybackBackend, r.cfg.Audio.OutputDevice, r.cfg.Audio.PlaybackCommand, wav); err != nil {
-				r.logger.Warn("wake chime failed", "err", err)
+		// 2. Play optional wake sound.
+		wakeSound := strings.ToLower(r.cfg.App.WakeSound)
+		if wakeSound == "ping" || wakeSound == "both" {
+			// Original NovaBot confirmation: 1 kHz ping (100 ms) followed by
+			// a two-tone confirmation (880 Hz + 1320 Hz).
+			ping := audio.GeneratePing(r.cfg.Audio.SampleRate)
+			if err := audio.PlayWAV(ctx, r.cfg.Audio.PlaybackBackend, r.cfg.Audio.OutputDevice, r.cfg.Audio.PlaybackCommand, ping); err != nil {
+				r.logger.Warn("wake ping failed", "err", err)
+			}
+			confirm := audio.GenerateConfirmation(r.cfg.Audio.SampleRate)
+			if err := audio.PlayWAV(ctx, r.cfg.Audio.PlaybackBackend, r.cfg.Audio.OutputDevice, r.cfg.Audio.PlaybackCommand, confirm); err != nil {
+				r.logger.Warn("wake confirmation failed", "err", err)
+			}
+		}
+
+		if wakeSound == "chime" || wakeSound == "both" {
+			if r.cfg.App.WakeChime.Enabled {
+				chime := audio.GenerateChime(
+					r.cfg.Audio.SampleRate,
+					r.cfg.App.WakeChime.FrequencyHz,
+					r.cfg.App.WakeChime.DurationMS,
+					r.cfg.App.WakeChime.Volume,
+				)
+				wav := audio.EncodeWAVInt16(chime, r.cfg.Audio.SampleRate)
+				if err := audio.PlayWAV(ctx, r.cfg.Audio.PlaybackBackend, r.cfg.Audio.OutputDevice, r.cfg.Audio.PlaybackCommand, wav); err != nil {
+					r.logger.Warn("wake chime failed", "err", err)
+				}
 			}
 		}
 

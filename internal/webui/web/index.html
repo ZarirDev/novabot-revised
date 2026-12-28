@@ -1,32 +1,335 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NovaBot</title>
-  <link rel="stylesheet" href="/css/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>novabot</title>
+<link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-  <header class="header">
-    <div class="header-inner">
-      <div class="brand" aria-label="NovaBot voice console">
-        <h1>NovaBot</h1>
-        <span class="tag">voice console</span>
-      </div>
-      <button class="theme-toggle" aria-label="Toggle dark theme">&#9728;</button>
+
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="side-brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="side-word">novabot</span>
     </div>
-  </header>
-  <nav class="nav" aria-label="Primary navigation">
-    <div class="nav-inner">
-      <a href="/dashboard" data-page="dashboard">Dashboard</a>
-      <a href="/music" data-page="music">Music</a>
-      <a href="/wol" data-page="wol">Wake-on-LAN</a>
-      <a href="/settings" data-page="settings">Settings</a>
-      <a href="/logs" data-page="logs">Logs</a>
+
+    <nav class="side-nav">
+      <a class="nav-item active" href="#/" data-page="dashboard">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor"/></svg>
+        <span>dashboard</span>
+      </a>
+      <a class="nav-item" href="#/music" data-page="music">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 2v8.5a2.5 2.5 0 1 1-1.5-2.29V5.2l-5 1.25V12a2.5 2.5 0 1 1-1.5-2.29V4.5l8-2V2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        <span>music</span>
+      </a>
+      <a class="nav-item" href="#/settings" data-page="settings">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3M3.2 3.2l2.1 2.1M10.7 10.7l2.1 2.1M12.8 3.2l-2.1 2.1M5.3 10.7l-2.1 2.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span>settings</span>
+      </a>
+      <a class="nav-item" href="#/devices" data-page="devices">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l6 3.5v7L8 15l-6-3.5v-7L8 1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        <span>devices</span>
+      </a>
+    </nav>
+
+    <div class="side-foot">
+      <span id="side-mode">—</span>
     </div>
-  </nav>
-  <main class="main" id="content"></main>
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/js/app.js"></script>
+  </aside>
+
+  <main class="content">
+
+    <!-- ═══ DASHBOARD ═════════════════════════════ -->
+    <div id="page-dashboard" class="page">
+      <header class="head">
+        <div>
+          <h1 id="host">—</h1>
+          <p class="sub" id="platform">—</p>
+        </div>
+        <div class="head-right">
+          <span class="mode" id="mode">—</span>
+          <span class="live"><i></i>live</span>
+        </div>
+      </header>
+
+      <section class="grid">
+        <article class="card" data-metric="cpu">
+          <div class="card-head"><span class="label">cpu</span><span class="meta" id="cpu-cores">—</span></div>
+          <div class="card-body"><span class="value" id="cpu-val">—</span><span class="unit">%</span></div>
+          <svg class="spark" id="cpu-spark" preserveAspectRatio="none"></svg>
+        </article>
+
+        <article class="card" data-metric="mem">
+          <div class="card-head"><span class="label">memory</span><span class="meta" id="mem-meta">—</span></div>
+          <div class="card-body"><span class="value" id="mem-val">—</span><span class="unit">%</span></div>
+          <svg class="spark" id="mem-spark" preserveAspectRatio="none"></svg>
+        </article>
+
+        <article class="card" data-metric="load">
+          <div class="card-head"><span class="label">load avg</span><span class="meta" id="load-meta">—</span></div>
+          <div class="card-body"><span class="value" id="load-val">—</span><span class="unit" id="load-unit">/—</span></div>
+          <svg class="spark" id="load-spark" preserveAspectRatio="none"></svg>
+        </article>
+
+        <article class="card" data-metric="temp">
+          <div class="card-head"><span class="label">temperature</span><span class="meta" id="temp-meta">—</span></div>
+          <div class="card-body"><span class="value" id="temp-val">—</span><span class="unit">°C</span></div>
+          <div class="list" id="temp-list"></div>
+        </article>
+
+        <article class="card" data-metric="disk">
+          <div class="card-head"><span class="label">storage</span><span class="meta" id="disk-meta">—</span></div>
+          <div class="card-body"><span class="value" id="disk-val">—</span><span class="unit">%</span></div>
+          <div class="list" id="disk-list"></div>
+        </article>
+
+        <article class="card" data-metric="bot">
+          <div class="card-head"><span class="label">goroutines</span><span class="meta">go</span></div>
+          <div class="card-body"><span class="value" id="bot-val">—</span></div>
+          <div class="foot">
+            <div>heap <span id="bot-heap">—</span></div>
+            <div>uptime <span id="bot-uptime">—</span></div>
+          </div>
+        </article>
+      </section>
+
+      <footer class="foot-bar">
+        <span id="foot-host">—</span>
+        <span id="foot-up">—</span>
+        <span id="foot-go">—</span>
+      </footer>
+    </div>
+
+    <!-- ═══ MUSIC ════════════════════════════════ -->
+    <div id="page-music" class="page hidden">
+      <header class="head">
+        <div>
+          <h1>music</h1>
+          <p class="sub">search, stream, control</p>
+        </div>
+        <div class="head-right">
+          <span class="live"><i></i>mpv</span>
+        </div>
+      </header>
+
+      <section class="now-playing">
+        <div class="np-info">
+          <div class="np-title" id="np-title">nothing playing</div>
+          <div class="np-artist" id="np-artist">—</div>
+        </div>
+        <div class="np-progress">
+          <span class="np-time" id="np-pos">0:00</span>
+          <input type="range" id="np-seek" class="seek" min="0" max="100" value="0" step="0.1">
+          <span class="np-time" id="np-dur">0:00</span>
+        </div>
+        <div class="np-controls">
+          <button class="ctrl" id="btn-prev" title="previous">
+            <svg viewBox="0 0 16 16"><path d="M4 3v10M12 3L6 8l6 5V3z" fill="currentColor"/></svg>
+          </button>
+          <button class="ctrl primary" id="btn-play" title="play/pause">
+            <svg id="icon-play" viewBox="0 0 16 16"><path d="M4 2l9 6-9 6V2z" fill="currentColor"/></svg>
+            <svg id="icon-pause" class="hidden" viewBox="0 0 16 16"><path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor"/></svg>
+          </button>
+          <button class="ctrl" id="btn-next" title="next">
+            <svg viewBox="0 0 16 16"><path d="M12 3v10M4 3l6 5-6 5V3z" fill="currentColor"/></svg>
+          </button>
+          <div class="vol-wrap">
+            <svg viewBox="0 0 16 16" class="vol-icon"><path d="M3 6v4h3l4 3V3L6 6H3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            <input type="range" id="np-vol" class="vol" min="0" max="100" value="70" step="1">
+          </div>
+        </div>
+      </section>
+
+      <section class="search-bar">
+        <input type="text" id="search-input" placeholder="search youtube…" autocomplete="off">
+        <button id="search-btn" class="search-go">search</button>
+      </section>
+
+      <section class="results" id="results">
+        <div class="empty">search for something to play</div>
+      </section>
+    </div>
+
+    <!-- ═══ SETTINGS ═══════════════════════════════ -->
+    <div id="page-settings" class="page hidden">
+      <header class="head">
+        <div>
+          <h1>settings</h1>
+          <p class="sub">runtime configuration</p>
+        </div>
+      </header>
+
+      <section class="settings-group">
+        <h2 class="settings-title">PC audio</h2>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">pc audio mode</div>
+            <div class="setting-desc">
+              Controls wake-word audio feedback. When on, the bot plays the
+              NovaBot confirmation ping on wake word. Toggle off to silence.
+            </div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-pc-audio">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row" id="audio-status-row">
+          <div class="setting-info">
+            <div class="setting-label">stream status</div>
+            <div class="setting-desc">
+              <div id="audio-status-text">not active</div>
+              <div id="audio-status-detail" class="status-detail"></div>
+            </div>
+          </div>
+          <span class="status-dot" id="audio-status-dot" data-state="idle"></span>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">output volume</div>
+            <div class="setting-desc">
+              Applied to PC audio playback and wake-word pings. 100% is unity
+              gain — higher amplifies, lower attenuates.
+            </div>
+          </div>
+          <div class="volume-control">
+            <input type="range" id="volume-slider" min="0" max="200" value="100" step="1">
+            <div class="volume-readout">
+              <span id="volume-pct">100%</span>
+              <span id="volume-db" class="dim">0.0 dB</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">output device</div>
+            <div class="setting-desc">
+              Where the bot sends audio. Applies to PC audio stream, wake-word
+              pings, and the music player. Changes take effect immediately.
+            </div>
+          </div>
+          <div class="device-control">
+            <select id="device-sink"></select>
+            <span class="device-hint" id="sink-hint"></span>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">input device</div>
+            <div class="setting-desc">
+              Microphone used for wake-word detection. Changing this restarts
+              the detector.
+            </div>
+          </div>
+          <div class="device-control">
+            <select id="device-source"></select>
+            <span class="device-hint" id="source-hint"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-group">
+        <h2 class="settings-title">logging</h2>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">audio stream stats</div>
+            <div class="setting-desc">
+              Emit a summary line every 5 seconds while PC audio is streaming
+              (kbps, packet count, latency). Turn off once the stream is
+              working to keep journalctl readable.
+            </div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-audio-stats">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">wake-word activity</div>
+            <div class="setting-desc">
+              Log silence gate transitions from the wake-word detector. Useful
+              when tuning the mic threshold, noisy once it's dialed in.
+            </div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-wakeword-log">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <!-- ═══ DEVICES ════════════════════════════════ -->
+    <div id="page-devices" class="page hidden">
+      <header class="head">
+        <div>
+          <h1>devices</h1>
+          <p class="sub">wake-on-lan</p>
+        </div>
+      </header>
+
+      <!-- saved devices -->
+      <section class="settings-group">
+        <h2 class="settings-title">saved devices</h2>
+        <div class="results" id="wol-saved">
+          <div class="empty">no saved devices — scan or add one below</div>
+        </div>
+      </section>
+
+      <!-- manual add / edit -->
+      <section class="settings-group">
+        <h2 class="settings-title" id="wol-form-title">add device manually</h2>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">new device</div>
+            <div class="setting-desc">
+              Give the device a hostname, paste its MAC address, and
+              optionally add a LAN IP so the magic packet also hits the
+              subnet broadcast on that interface.
+            </div>
+          </div>
+          <div class="wol-add">
+            <input type="text" id="wol-add-name" placeholder="hostname (e.g. desktop)">
+            <input type="text" id="wol-add-mac"  placeholder="aa:bb:cc:dd:ee:ff">
+            <input type="text" id="wol-add-ip"   placeholder="ip (optional)">
+            <button id="wol-add-btn" class="search-go" type="button">save</button>
+            <button id="wol-cancel-btn" class="search-go" type="button" style="display:none">cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- scan lan -->
+      <section class="settings-group">
+        <div class="group-head">
+          <h2 class="settings-title">scan lan</h2>
+          <button id="wol-scan" class="search-go" type="button">scan lan</button>
+        </div>
+        <p class="group-help">
+          Pings every host on the local subnet, then reads back the kernel
+          ARP table and resolves each hostname via reverse DNS. Results
+          are transient — save the ones you care about.
+        </p>
+        <div class="results" id="wol-found">
+          <div class="empty">no scan results yet</div>
+        </div>
+      </section>
+    </div>
+
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/js/app.js"></script>
 </body>
 </html>

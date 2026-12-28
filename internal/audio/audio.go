@@ -260,10 +260,12 @@ func PlayWAV(ctx context.Context, backend, device, customCmd string, wavData []b
 }
 
 // PlayFloat32 encodes mono float32 samples in [-1, 1] as a WAV and plays them.
+// The final gain is the per-call volume multiplied by the master output volume.
 func PlayFloat32(ctx context.Context, backend, device, customCmd string, samples []float32, sampleRate int, volume float32) error {
+	master := VolumeFloat()
 	scaled := make([]int16, len(samples))
 	for i, s := range samples {
-		v := float64(s) * float64(volume)
+		v := float64(s) * float64(volume) * master
 		if v > 1.0 {
 			v = 1.0
 		} else if v < -1.0 {

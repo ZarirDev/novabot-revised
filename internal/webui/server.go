@@ -13,8 +13,10 @@ import (
 	"sync"
 	"time"
 
+	"novabot/internal/audio"
 	"novabot/internal/config"
 	"novabot/internal/music"
+	"novabot/internal/stats"
 	"novabot/internal/wol"
 )
 
@@ -26,21 +28,25 @@ type Server struct {
 	status map[string]any
 	logger *slog.Logger
 
-	music  *music.Player
-	wol    *wol.Store
-	logBuf *LogBuffer
-	cfg    *config.Config
+	music     *music.Player
+	wol       *wol.Store
+	logBuf    *LogBuffer
+	cfg       *config.Config
+	statsColl *stats.Collector
 }
 
 func NewServer(mp *music.Player, ws *wol.Store, lb *LogBuffer, cfg *config.Config) *Server {
-	return &Server{
-		status: map[string]any{"status": "running"},
-		logger: slog.Default(),
-		music:  mp,
-		wol:    ws,
-		logBuf: lb,
-		cfg:    cfg,
+	s := &Server{
+		status:    map[string]any{"status": "running"},
+		logger:    slog.Default(),
+		music:     mp,
+		wol:       ws,
+		logBuf:    lb,
+		cfg:       cfg,
+		statsColl: stats.NewCollector(),
 	}
+	s.statsColl.Start()
+	return s
 }
 
 func (s *Server) SetLogger(l *slog.Logger) { s.logger = l }
@@ -76,12 +82,26 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/music/stop", s.handleMusicStop)
 	mux.HandleFunc("/api/music/volume", s.handleMusicVolume)
 	mux.HandleFunc("/api/wol/devices", s.handleWolDevices)
+	mux.HandleFunc("/api/wol/devices/", s.handleWolDevice)
 	mux.HandleFunc("/api/wol/scan", s.handleWolScan)
 	mux.HandleFunc("/api/wol/wake", s.handleWolWake)
 	mux.HandleFunc("/api/wol/add", s.handleWolAdd)
-	mux.HandleFunc("/api/wol/remove", s.handleWolRemove)
+	mux.HandleFunc("/api/wol/boot/", s.handleWolBoot)
+	mux.HandleFunc("/api/wol/boot-register", s.handleWolBootRegister)
+	mux.HandleFunc("/api/wol/boot-checkin", s.handleWolBootCheckin)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 	mux.HandleFunc("/api/settings", s.handleSettings)
+
+	// System stats (dashboard).
+	mux.HandleFunc("/api/stats", s.handleStats)
+
+	// Audio management (settings page).
+	mux.HandleFunc("/api/audio/volume", s.handleAudioVolume)
+	mux.HandleFunc("/api/audio/devices", s.handleAudioDevices)
+
+	// Runtime logging toggles (settings page).
+	mux.HandleFunc("/api/logging", s.handleLogging)
+
 	return mux
 }
 
@@ -222,15 +242,135 @@ func (s *Server) handleWolAdd(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
-func (s *Server) handleWolRemove(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleWolDevice(w http.ResponseWriter, r *http.Request) {
 	if s.wol == nil {
 		http.Error(w, "wol store disabled", 500)
 		return
 	}
-	mac := r.URL.Query().Get("mac")
-	s.logger.Info("api wol remove", "mac", mac)
-	s.wol.Remove(mac)
-	w.Write([]byte("ok"))
+	mac := strings.TrimPrefix(r.URL.Path, "/api/wol/devices/")
+	if mac == "" {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodDelete:
+		s.logger.Info("api wol remove", "mac", mac)
+		if err := s.wol.Remove(mac); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+// handleWolBoot queues or cancels a pending boot for a device, matching the
+// original NovaBot boot-to interaction. POST queues a boot target; DELETE
+// cancels a pending boot.
+func (s *Server) handleWolBoot(w http.ResponseWriter, r *http.Request) {
+	if s.wol == nil {
+		http.Error(w, "wol store disabled", 500)
+		return
+	}
+	mac := strings.TrimPrefix(r.URL.Path, "/api/wol/boot/")
+	if mac == "" {
+		http.NotFound(w, r)
+		return
+	}
+
+	d, ok := s.wol.Get(mac)
+	if !ok {
+		http.Error(w, "unknown device", http.StatusNotFound)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPost:
+		var req struct {
+			ID     string `json:"id"`
+			Source string `json:"source"`
+			Title  string `json:"title"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"invalid request"}`, http.StatusBadRequest)
+			return
+		}
+		if req.Source == "" {
+			req.Source = "grub"
+			if req.ID == "" {
+				req.ID = req.Title
+			}
+		}
+
+		// Default (wake-only): send WoL, no boot change.
+		isDefault := req.Source == "default" ||
+			req.ID == "default" ||
+			req.ID == "__default__"
+		if isDefault {
+			if err := wol.SendToAll(d.MAC, d.IP, d.Broadcast, d.Port); err != nil {
+				http.Error(w, "wol send failed: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"status": "woke",
+				"mode":   "wol-only",
+				"mac":    d.MAC,
+			})
+			return
+		}
+
+		// Queue + WoL. The revised architecture runs on a single machine;
+		// there is no separate boot agent to probe. The pending boot is
+		// stored so a future client check-in can consume it.
+		pb := &wol.PendingBoot{
+			ID:     req.ID,
+			Source: req.Source,
+			Title:  req.Title,
+			SetAt:  time.Now(),
+		}
+		if err := s.wol.SetPendingBoot(mac, pb); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := wol.SendToAll(d.MAC, d.IP, d.Broadcast, d.Port); err != nil {
+			http.Error(w, "wol send failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status": "queued",
+			"mode":   "wol",
+			"mac":    d.MAC,
+			"id":     req.ID,
+			"source": req.Source,
+		})
+
+	case http.MethodDelete:
+		if d.PendingBoot == nil {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"status": "no-pending",
+				"mac":    d.MAC,
+			})
+			return
+		}
+		was := d.PendingBoot
+		if err := s.wol.SetPendingBoot(mac, nil); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status": "cancelled",
+			"mac":    d.MAC,
+			"was":    was.Title,
+		})
+
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -267,6 +407,270 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	applyFlattened(s.cfg, body)
 	s.logger.Info("settings updated live", "count", len(body))
 	w.Write([]byte("ok"))
+}
+
+// handleStats returns a snapshot of system statistics for the dashboard.
+func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(s.statsColl.Snapshot())
+}
+
+// handleAudioVolume gets or sets the master output volume (0-200).
+func (s *Server) handleAudioVolume(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+
+	switch r.Method {
+	case http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]int{"percent": audio.Volume()})
+	case http.MethodPost:
+		var req struct {
+			Percent *int `json:"percent"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Percent == nil {
+			http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+			return
+		}
+		applied := audio.SetVolume(*req.Percent)
+		_ = json.NewEncoder(w).Encode(map[string]int{"percent": applied})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+// handleAudioDevices lists or sets the default audio sink/source.
+func (s *Server) handleAudioDevices(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+
+	switch r.Method {
+	case http.MethodGet:
+		sinks, sinkErr := audio.ListSinks()
+		sources, sourceErr := audio.ListSources()
+		resp := map[string]interface{}{
+			"sinks":   sinks,
+			"sources": sources,
+		}
+		if sinkErr != nil {
+			resp["sinks_error"] = sinkErr.Error()
+		}
+		if sourceErr != nil {
+			resp["sources_error"] = sourceErr.Error()
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	case http.MethodPost:
+		var req struct {
+			Kind string `json:"kind"` // "sink" or "source"
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+			return
+		}
+		if req.Name == "" {
+			http.Error(w, `{"error":"missing name"}`, http.StatusBadRequest)
+			return
+		}
+		var err error
+		switch req.Kind {
+		case "sink":
+			err = audio.SetDefaultSink(req.Name, audio.Volume())
+		case "source":
+			err = audio.SetDefaultSource(req.Name)
+		default:
+			http.Error(w, `{"error":"kind must be sink or source"}`, http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+			return
+		}
+		s.writeDevicesOK(w)
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) writeDevicesOK(w http.ResponseWriter) {
+	sinks, sinkErr := audio.ListSinks()
+	sources, sourceErr := audio.ListSources()
+	resp := map[string]interface{}{
+		"sinks":   sinks,
+		"sources": sources,
+	}
+	if sinkErr != nil {
+		resp["sinks_error"] = sinkErr.Error()
+	}
+	if sourceErr != nil {
+		resp["sources_error"] = sourceErr.Error()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// handleLogging gets or sets the runtime logging toggles.
+func (s *Server) handleLogging(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+
+	switch r.Method {
+	case http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]bool{
+			"audio_stats": audio.StatsLogEnabled(),
+			"wakeword":    audio.WakewordLogEnabled(),
+		})
+	case http.MethodPost:
+		var req struct {
+			AudioStats *bool `json:"audio_stats"`
+			Wakeword   *bool `json:"wakeword"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"invalid JSON"}`, http.StatusBadRequest)
+			return
+		}
+		if req.AudioStats != nil {
+			audio.SetStatsLog(*req.AudioStats)
+		}
+		if req.Wakeword != nil {
+			audio.SetWakewordLog(*req.Wakeword)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]bool{
+			"audio_stats": audio.StatsLogEnabled(),
+			"wakeword":    audio.WakewordLogEnabled(),
+		})
+	default:
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+// handleWolBootRegister registers a client device with its boot entries.
+// The server upserts the WoL device whose MAC matches, storing boot address,
+// token, entries, and default for the pending-boot flow.
+func (s *Server) handleWolBootRegister(w http.ResponseWriter, r *http.Request) {
+	if s.wol == nil {
+		http.Error(w, "wol store disabled", http.StatusInternalServerError)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var reg struct {
+		Hostname  string          `json:"hostname"`
+		MAC       string          `json:"mac"`
+		IP        string          `json:"ip"`
+		BootAddr  string          `json:"boot_addr"`
+		BootToken string          `json:"boot_token"`
+		Entries   []wol.BootEntry `json:"entries"`
+		Default   string          `json:"default"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
+		http.Error(w, `{"error":"invalid JSON"}`, http.StatusBadRequest)
+		return
+	}
+	if reg.MAC == "" {
+		http.Error(w, `{"error":"mac is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	prior, exists := s.wol.Get(reg.MAC)
+	d := prior
+	if !exists {
+		d = wol.Device{
+			Name: reg.Hostname,
+			MAC:  reg.MAC,
+			IP:   reg.IP,
+		}
+		if d.Name == "" {
+			d.Name = reg.IP
+		}
+	}
+	if reg.Hostname != "" && (d.Name == "" || d.Name == d.IP) {
+		d.Name = reg.Hostname
+	}
+	d.IP = reg.IP
+	d.BootAddr = reg.BootAddr
+	d.BootToken = reg.BootToken
+	d.BootEntries = reg.Entries
+	d.BootDefault = reg.Default
+
+	if err := s.wol.Add(d); err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadRequest)
+		return
+	}
+	s.logger.Info("api wol boot-register", "mac", reg.MAC, "hostname", reg.Hostname, "entries", len(reg.Entries))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(d)
+}
+
+// handleWolBootCheckin is called by a client on startup. It asks: "I just
+// booted, do you have a pending boot for me?". The pending boot is cleared
+// after the response is flushed so a lost response doesn't silently swallow
+// the request.
+func (s *Server) handleWolBootCheckin(w http.ResponseWriter, r *http.Request) {
+	if s.wol == nil {
+		http.Error(w, "wol store disabled", http.StatusInternalServerError)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		MAC      string `json:"mac"`
+		Hostname string `json:"hostname"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MAC == "" {
+		http.Error(w, `{"error":"mac required"}`, http.StatusBadRequest)
+		return
+	}
+
+	d, ok := s.wol.Get(req.MAC)
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"action": "none",
+			"reason": "unknown-device",
+		})
+		return
+	}
+
+	if d.PendingBoot == nil {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"action": "none"})
+		return
+	}
+
+	if time.Since(d.PendingBoot.SetAt) > 10*time.Minute {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"action": "none",
+			"reason": "expired",
+		})
+		d.PendingBoot = nil
+		_ = s.wol.Add(d)
+		return
+	}
+
+	pb := d.PendingBoot
+	s.logger.Info("api wol boot-checkin", "mac", req.MAC, "pending", pb.ID)
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"action": "set-and-reboot",
+		"id":     pb.ID,
+		"source": pb.Source,
+		"title":  pb.Title,
+	})
+
+	// Only clear after the response has been encoded.
+	d.PendingBoot = nil
+	_ = s.wol.Add(d)
 }
 
 // flattenConfig walks the config struct and returns a flat map of path->value.

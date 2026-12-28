@@ -9,13 +9,13 @@ import (
 
 // WordPieceTokenizer implements a basic BERT WordPiece tokenizer.
 type WordPieceTokenizer struct {
-	vocab   map[string]int
+	vocab    map[string]int
 	invVocab map[int]string
 	unkToken string
 	clsToken string
 	sepToken string
 	padToken string
-	maxLen  int
+	maxLen   int
 }
 
 func NewWordPieceTokenizer(vocabPath string, maxLen int) (*WordPieceTokenizer, error) {

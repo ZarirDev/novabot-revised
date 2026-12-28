@@ -11,9 +11,9 @@ import (
 
 // Task is a parsed, actionable request.
 type Task struct {
-	Type   string            `json:"type"`
-	Args   map[string]string `json:"args"`
-	Reply  string            `json:"reply"`
+	Type  string            `json:"type"`
+	Args  map[string]string `json:"args"`
+	Reply string            `json:"reply"`
 }
 
 // Handler executes a task and returns a spoken reply.

@@ -11,6 +11,9 @@ model/*
 *.tmp
 *.log
 
+# Wake-on-LAN device store (runtime data)
+wol_devices.json
+
 # Go artifacts
 *.test
 *.out
